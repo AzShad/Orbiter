@@ -15,10 +15,8 @@
         <!-- Barre supérieure -->
         <Border Grid.Row="0" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="10,7">
             <DockPanel LastChildFill="False">
-                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Margin="2,0,16,0">
-                    <Run Text="&#xE756;" FontFamily="{StaticResource Icons}" Foreground="{DynamicResource Accent}"/>
-                    <Run Text=" Orbiter"/>
-                </TextBlock>
+                <ui:OrbiterLogo DockPanel.Dock="Left" Width="22" Height="22" Margin="2,0,7,0" VerticalAlignment="Center"/>
+                <TextBlock DockPanel.Dock="Left" Text="Orbiter" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Margin="0,0,16,0"/>
                 <Button DockPanel.Dock="Left" Style="{StaticResource PrimaryButton}" Click="NewSession_Click" Padding="12,5">
                     <TextBlock><Run Text="&#xE710;" FontFamily="{StaticResource Icons}"/><Run Text="  Nouvelle session"/></TextBlock>
                 </Button>
@@ -178,8 +176,7 @@
                 </Border>
                 <Grid x:Name="SessionHost" Grid.Row="1"/>
                 <StackPanel x:Name="Welcome" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
-                    <TextBlock Text="&#xE756;" FontFamily="{StaticResource Icons}" FontSize="54" Foreground="{DynamicResource Accent}"
-                               HorizontalAlignment="Center"/>
+                    <ui:OrbiterLogo Width="76" Height="76" HorizontalAlignment="Center"/>
                     <TextBlock Text="Bienvenue dans Orbiter" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,6"/>
                     <TextBlock TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Muted}" LineHeight="20">
                         Créez une session avec « Nouvelle session », double-cliquez sur une session enregistrée,

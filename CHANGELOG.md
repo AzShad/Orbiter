@@ -2,6 +2,10 @@
 
 Toutes les versions d'Orbiter. Format : [SemVer](https://semver.org/lang/fr/) — `MAJEUR.MINEUR.CORRECTIF`.
 
+## [1.11.1] - 2026-12-04
+- Nouvelle icône : un anneau d'orbite autour de l'invite du terminal (programme, fenêtre, installeur et barre des tâches).
+- Le logo de la barre du haut et de l'écran d'accueil reprend ce motif, en clair comme en sombre.
+
 ## [1.11.0] - 2026-12-04
 - Sessions Telnet : pour les switchs, routeurs et anciens équipements sans SSH (négociation de la taille du terminal et du type xterm, envoi de Break). Un avertissement rappelle que Telnet n'est pas chiffré.
 - Sessions port série (COM) : console d'un équipement branché en USB-série ou RS-232, avec vitesse, bits de données, parité, bits d'arrêt, contrôle de flux, écho local et envoi de Break.
