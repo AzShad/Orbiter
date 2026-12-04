@@ -2,6 +2,12 @@
 
 Toutes les versions d'Orbiter. Format : [SemVer](https://semver.org/lang/fr/) — `MAJEUR.MINEUR.CORRECTIF`.
 
+## [1.9.0] - 2026-12-04
+- Terminal partagé : ouvrez un second terminal sur le même serveur, côte à côte (Ctrl+Maj+D) ou l'un sous l'autre (Ctrl+Maj+E), depuis le nouveau bouton de la barre du haut ou le clic droit sur l'onglet ; Ctrl+Maj+W ferme le terminal actif
+- Le terminal actif (liseré coloré) reçoit les commandes enregistrées et c'est lui que suit le panneau SFTP
+- Générateur de clés SSH (Ed25519 ou RSA 4096, au format OpenSSH, protégées par passphrase) : bouton « Générer… » dans la fenêtre de session
+- Installation d'une clé sur le serveur en un clic : clic droit sur un onglet connecté › « Installer une clé SSH sur ce serveur », puis la session peut passer à la connexion par clé
+
 ## [1.8.1] - 2026-11-28
 - Filet de sécurité : la version précédente de vos sessions est désormais conservée dans sessions.json.bak à chaque enregistrement
 - Un fichier de sessions illisible est mis de côté (sessions.json.corrompu) au lieu d'être écrasé

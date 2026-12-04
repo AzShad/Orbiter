@@ -49,6 +49,10 @@
                 <Button x:Name="ReconnectBtn" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Click="Reconnect_Click" IsEnabled="False">
                     <TextBlock><Run Text="&#xE72C;" FontFamily="{StaticResource Icons}"/><Run Text="  Reconnecter"/></TextBlock>
                 </Button>
+                <Button x:Name="SplitBtn" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Click="Split_Click" IsEnabled="False"
+                        ToolTip="Partager l'onglet en deux terminaux">
+                    <TextBlock Text="&#xE8A0;" FontFamily="{StaticResource Icons}" FontSize="15"/>
+                </Button>
                 <Button x:Name="SftpToggleBtn" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Click="ToggleSftp_Click" IsEnabled="False">
                     <TextBlock><Run Text="&#xE8B7;" FontFamily="{StaticResource Icons}"/><Run Text="  Panneau SFTP"/></TextBlock>
                 </Button>

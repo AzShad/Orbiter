@@ -77,6 +77,7 @@ public static class Program
             await Modal(theme + "_settings", () => SettingsWindow.Open(main));
             await Modal(theme + "_command_editor", () => CommandEditorWindow.Edit(main, Orbiter.Core.SavedCommand.Examples()[2]));
             await Modal(theme + "_backup_password", () => BackupPasswordWindow.Ask(main));
+            await Modal(theme + "_keygen", () => KeyGenWindow.Run(main, "Installer sur le serveur"));
             await Modal(theme + "_update_progress", () => new UpdateProgressWindow("1.4.0") { Owner = main }.Run(Task.Delay(5000)));
             main.Close();
         }

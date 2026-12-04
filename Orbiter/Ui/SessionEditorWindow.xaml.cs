@@ -119,6 +119,17 @@ public partial class SessionEditorWindow : Window
         if (dlg.ShowDialog(this) == true) KeyPathBox.Text = dlg.FileName;
     }
 
+    private void GenerateKey_Click(object sender, RoutedEventArgs e)
+    {
+        var r = KeyGenWindow.Run(this, "Utiliser cette clé",
+            "La clé doit être installée sur le serveur avant de pouvoir s'y connecter : copiez la clé publique dans " +
+            "~/.ssh/authorized_keys. Plus simple : depuis un onglet déjà connecté à ce serveur, clic droit sur l'onglet › " +
+            "« Installer une clé SSH sur ce serveur » le fait pour vous.");
+        if (r == null) return;
+        KeyPathBox.Text = r.PrivateKeyPath;
+        PassphraseBox.Password = r.Passphrase ?? "";
+    }
+
     private static bool TryPort(string text, out uint port) =>
         uint.TryParse(text.Trim(), out port) && port is > 0 and < 65536;
 

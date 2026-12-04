@@ -106,7 +106,11 @@
                             <RowDefinition Height="34"/>
                         </Grid.RowDefinitions>
                         <TextBox x:Name="KeyPathBox" Height="28" ToolTip="Chemin du fichier de clé privée"/>
-                        <Button Grid.Column="1" Content="Parcourir…" Style="{StaticResource SecondaryButton}" Padding="12,5" Margin="8,0,0,0" Click="BrowseKey_Click"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Parcourir…" Style="{StaticResource SecondaryButton}" Padding="12,5" Margin="8,0,0,0" Click="BrowseKey_Click"/>
+                            <Button Content="Générer…" Style="{StaticResource SecondaryButton}" Padding="12,5" Margin="6,0,0,0" Click="GenerateKey_Click"
+                                    ToolTip="Créer une nouvelle paire de clés SSH"/>
+                        </StackPanel>
                         <PasswordBox x:Name="PassphraseBox" Grid.Row="1" Height="28" ToolTip="Passphrase de la clé (si elle est protégée)"/>
                         <CheckBox x:Name="RememberPassphrase" Grid.Row="1" Grid.Column="1" Content="Mémoriser" Margin="12,0,0,0" VerticalAlignment="Center"/>
                     </Grid>

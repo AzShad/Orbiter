@@ -158,8 +158,15 @@
     if (e.type === 'keydown' && e.ctrlKey && e.shiftKey && isKey(e, 'v')) {
       post({ t: 'paste' }); e.preventDefault(); return false;
     }
+    // Partage de l'onglet : Ctrl+Maj+D côte à côte, Ctrl+Maj+E l'un sous l'autre, Ctrl+Maj+W ferme le terminal actif du partage
+    if (e.type === 'keydown' && e.ctrlKey && e.shiftKey && !e.altKey) {
+      const k = isKey(e, 'd') ? 'split-v' : isKey(e, 'e') ? 'split-h' : isKey(e, 'w') ? 'split-close' : null;
+      if (k) { post({ t: 'key', k }); e.preventDefault(); return false; }
+    }
     return true;
   });
+  // le terminal qui a le focus devient le terminal actif de l'onglet (commandes, SFTP…)
+  term.textarea.addEventListener('focus', () => post({ t: 'focused' }));
   new ResizeObserver(doFit).observe(document.body);
 
   const b64ToBytes = b64 => {

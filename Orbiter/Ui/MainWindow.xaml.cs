@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -234,6 +234,8 @@ public partial class MainWindow : Window
         header.MouseUp += (_, e) => { if (e.ChangedButton == MouseButton.Middle) CloseTab(tab); };
         close.Click += (_, _) => CloseTab(tab);
         header.ContextMenu = BuildTabMenu(tab);
+        // menu reconstruit à chaque ouverture : il reflète l'état actuel (onglet partagé, connexion…)
+        header.ContextMenuOpening += (_, _) => header.ContextMenu = BuildTabMenu(tab);
 
         view.StateChanged += s =>
         {
@@ -269,6 +271,11 @@ public partial class MainWindow : Window
         {
             Item("Afficher / masquer le panneau SFTP", () => tab.View.ShowSftpPanel(!tab.View.SftpPanelVisible));
             Item("Ouvrir un onglet SFTP", () => OpenSession(tab.View.Profile, SessionKind.Sftp));
+            menu.Items.Add(new Separator());
+            foreach (var mi in SplitMenuItems(tab.View)) menu.Items.Add(mi);
+            menu.Items.Add(new Separator());
+            var install = Item("Installer une clé SSH sur ce serveur…", () => InstallKey(tab.View));
+            menu.Opened += (_, _) => install.IsEnabled = tab.View.Terminals.Any(t => t.State == SessionState.Connected);
         }
         if (tab.View.Profile.IsTransient)
         {
@@ -341,6 +348,130 @@ public partial class MainWindow : Window
     {
         ReconnectBtn.IsEnabled = _active != null;
         SftpToggleBtn.IsEnabled = _active?.View.Profile.Kind == SessionKind.Ssh;
+        SplitBtn.IsEnabled = _active?.View.Terminal != null;
+    }
+
+    // ---------- Installation d'une clé SSH (équivalent de ssh-copy-id) ----------
+
+    private async void InstallKey(SessionView v)
+    {
+        var term = v.ActiveTerminal is { State: SessionState.Connected } a ? a : v.Terminals.FirstOrDefault(t => t.State == SessionState.Connected);
+        if (term == null) { Dialogs.Warn(this, "Session déconnectée", "Connectez d'abord l'onglet au serveur."); return; }
+        var p = v.Profile;
+
+        var choice = ModernDialog.Show(this, "Installer une clé SSH",
+            $"La clé publique sera ajoutée à ~/.ssh/authorized_keys de {p.Username}@{p.Host}. " +
+            "Vous pourrez ensuite vous connecter avec la clé, sans mot de passe.",
+            DialogKind.Question, null,
+            new DialogButton("Annuler", "no"),
+            new DialogButton("Clé existante…", "existing"),
+            new DialogButton("Générer une nouvelle clé", "new", Primary: true, IsDefault: true));
+
+        string publicLine;
+        string? privatePath;
+        if (choice == "new")
+        {
+            var r = KeyGenWindow.Run(this, "Installer sur le serveur");
+            if (r == null) return;
+            publicLine = r.PublicKeyLine;
+            privatePath = r.PrivateKeyPath;
+        }
+        else if (choice == "existing")
+        {
+            var sshDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Choisir la clé publique à installer",
+                Filter = "Clés publiques (*.pub)|*.pub|Tous les fichiers|*.*",
+                InitialDirectory = Directory.Exists(sshDir) ? sshDir : null,
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                publicLine = File.ReadLines(dlg.FileName).FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
+            }
+            catch (Exception ex) { Dialogs.Error(this, "Lecture impossible", ex.Message); return; }
+            if (!SshKeyGen.IsValidPublicLine(publicLine))
+            {
+                Dialogs.Warn(this, "Clé publique non reconnue",
+                    "Choisissez un fichier .pub au format OpenSSH (une ligne « ssh-ed25519 AAAA… commentaire »). " +
+                    "Le commentaire ne doit contenir ni accent ni apostrophe.");
+                return;
+            }
+            var guess = dlg.FileName.EndsWith(".pub", StringComparison.OrdinalIgnoreCase) ? dlg.FileName[..^4] : null;
+            privatePath = guess != null && File.Exists(guess) ? guess : null;
+        }
+        else return;
+
+        (int Status, string Output, string Error) res;
+        try
+        {
+            Cursor = Cursors.Wait;
+            res = await term.RunCommandAsync(SshKeyGen.AuthorizedKeysCommand(publicLine));
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error(this, "Installation impossible", SshConnector.Describe(ex));
+            return;
+        }
+        finally { Cursor = null; }
+
+        var added = res.Output.Contains("ORBITER_KEY_ADDED");
+        if (res.Status != 0 || !added && !res.Output.Contains("ORBITER_KEY_PRESENT"))
+        {
+            Dialogs.Error(this, "Installation impossible",
+                "Le serveur n'a pas pu enregistrer la clé." + (res.Error.Trim().Length > 0 ? "\n\n" + res.Error.Trim() : ""));
+            return;
+        }
+
+        var fp = SshKeyGen.FingerprintOfLine(publicLine) ?? "";
+        var saved = p.IsTransient ? null : _store.Sessions.FirstOrDefault(s => s.Id == p.Id);
+        var alreadyUsed = saved != null && saved.Auth == AuthKind.PrivateKey &&
+                          string.Equals(saved.KeyPath, privatePath, StringComparison.OrdinalIgnoreCase);
+        var msg = (added ? "La clé a été ajoutée sur le serveur." : "Cette clé était déjà installée sur le serveur.") + $"\n{fp}";
+        if (saved == null || privatePath == null || alreadyUsed)
+        {
+            Dialogs.Info(this, "Clé installée", msg + (privatePath == null
+                ? "\n\nLa clé privée correspondante n'a pas été trouvée à côté du fichier .pub : choisissez-la dans la fenêtre de la session."
+                : ""));
+            return;
+        }
+        if (!Dialogs.Confirm(this, "Clé installée",
+                msg + $"\n\nUtiliser désormais cette clé pour la session « {saved.Name} » ? " +
+                "La passphrase éventuelle vous sera demandée à la connexion.",
+                "Utiliser la clé", "Plus tard", DialogKind.Success))
+            return;
+        saved.Auth = AuthKind.PrivateKey;
+        saved.KeyPath = privatePath;
+        saved.ProtectedPassphrase = null;
+        SaveStore();
+        RefreshSessionList(saved);
+    }
+
+    // ---------- Onglet partagé ----------
+
+    private void Split_Click(object sender, RoutedEventArgs e)
+    {
+        if (_active?.View is not { Terminal: not null } v) return;
+        var menu = new ContextMenu { PlacementTarget = SplitBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var mi in SplitMenuItems(v)) menu.Items.Add(mi);
+        menu.IsOpen = true;
+    }
+
+    private static IEnumerable<MenuItem> SplitMenuItems(SessionView v)
+    {
+        MenuItem Item(string header, string keys, bool enabled, Action a)
+        {
+            var mi = new MenuItem { Header = header, InputGestureText = keys, IsEnabled = enabled };
+            mi.Click += (_, _) => a();
+            return mi;
+        }
+        var split = v.Split != SplitMode.None;
+        yield return Item(split ? "Disposer côte à côte" : "Partager : côte à côte", "Ctrl+Maj+D",
+            v.Split != SplitMode.SideBySide, () => v.SplitTerminal(SplitMode.SideBySide));
+        yield return Item(split ? "Disposer l'un sous l'autre" : "Partager : l'un sous l'autre", "Ctrl+Maj+E",
+            v.Split != SplitMode.Stacked, () => v.SplitTerminal(SplitMode.Stacked));
+        yield return Item("Fermer le terminal actif du partage", "Ctrl+Maj+W", split, () => v.CloseSplitTerminal());
     }
 
     private void Reconnect_Click(object sender, RoutedEventArgs e) => _active?.View.Reconnect();
@@ -408,12 +539,9 @@ public partial class MainWindow : Window
         var targets = CommandTargets();
         var commands = ThemeManager.Settings.CommandList;
 
-        var head = new MenuItem
-        {
-            Header = targets.Count == 0 ? "Aucun terminal SSH connecté"
-                : _sendToAll ? $"Envoyer à {targets.Count} terminal(aux) connecté(s)" : $"Envoyer à « {targets[0].Profile.Name} »",
-            IsEnabled = false,
-        };
+        string HeadText(List<(string Name, TerminalView Term)> t) => t.Count == 0 ? "Aucun terminal SSH connecté"
+            : _sendToAll ? $"Envoyer à {t.Count} terminal(aux) connecté(s)" : $"Envoyer à « {t[0].Name} »";
+        var head = new MenuItem { Header = HeadText(targets), IsEnabled = false };
         menu.Items.Add(head);
         menu.Items.Add(new Separator());
         foreach (var c in commands)
@@ -424,7 +552,7 @@ public partial class MainWindow : Window
                 ToolTip = c.Command + (c.RunImmediately ? "" : "\n(collée sans être exécutée)"),
             };
             var cmd = c;
-            mi.Click += (_, _) => { foreach (var t in CommandTargets()) t.Terminal!.SendCommand(cmd.Command, cmd.RunImmediately); };
+            mi.Click += (_, _) => { foreach (var t in CommandTargets()) t.Term.SendCommand(cmd.Command, cmd.RunImmediately); };
             menu.Items.Add(mi);
         }
         if (commands.Count == 0) menu.Items.Add(new MenuItem { Header = "Aucune commande enregistrée", IsEnabled = false });
@@ -433,9 +561,7 @@ public partial class MainWindow : Window
         all.Click += (_, _) =>
         {
             _sendToAll = all.IsChecked;
-            var n = CommandTargets().Count;
-            head.Header = n == 0 ? "Aucun terminal SSH connecté"
-                : _sendToAll ? $"Envoyer à {n} terminal(aux) connecté(s)" : $"Envoyer à « {CommandTargets()[0].Profile.Name} »";
+            head.Header = HeadText(CommandTargets());
         };
         menu.Items.Add(all);
         var manage = new MenuItem { Header = "Gérer les commandes…" };
@@ -444,12 +570,17 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
-    /// <summary>Terminaux qui recevront la commande : l'onglet actif, ou tous les terminaux connectés.</summary>
-    private List<SessionView> CommandTargets()
+    /// <summary>
+    /// Terminaux qui recevront la commande : le terminal actif de l'onglet actif, ou tous les terminaux connectés
+    /// (les deux terminaux d'un onglet partagé compris).
+    /// </summary>
+    private List<(string Name, TerminalView Term)> CommandTargets()
     {
-        static bool Live(SessionView v) => v.Terminal is { State: SessionState.Connected };
-        if (_sendToAll) return _tabs.Select(t => t.View).Where(Live).ToList();
-        return _active?.View is { } a && Live(a) ? new List<SessionView> { a } : new List<SessionView>();
+        if (_sendToAll)
+            return _tabs.SelectMany(t => t.View.Terminals.Where(x => x.State == SessionState.Connected).Select(x => (t.Title.Text, x))).ToList();
+        return _active is { } a && a.View.ActiveTerminal is { State: SessionState.Connected } term
+            ? new List<(string, TerminalView)> { (a.Title.Text, term) }
+            : new List<(string, TerminalView)>();
     }
 
     private void Backup_Click(object sender, RoutedEventArgs e)

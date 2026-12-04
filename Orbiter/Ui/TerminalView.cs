@@ -17,6 +17,7 @@ public enum SessionState { Idle, Connecting, Connected, Disconnected }
 public sealed class TerminalView : Grid, IDisposable
 {
     private readonly SessionProfile _profile;
+    private readonly bool _withTunnels;
     private readonly WebView2 _web = new();
     private SshClient? _client;
     private ShellStream? _shell;
@@ -37,10 +38,16 @@ public sealed class TerminalView : Grid, IDisposable
     public event Action<string>? DirectoryChanged;
     /// <summary>Dernier dossier courant annoncé par le shell, ou null s'il n'en annonce pas.</summary>
     public string? CurrentDirectory { get; private set; }
+    /// <summary>Le terminal a reçu le focus clavier (utile quand l'onglet est partagé en deux).</summary>
+    public event Action? Focused;
+    /// <summary>Raccourci clavier propre à Orbiter tapé dans le terminal (ex. « split-v »).</summary>
+    public event Action<string>? Shortcut;
 
-    public TerminalView(SessionProfile profile)
+    /// <param name="withTunnels">false pour un second terminal du même onglet : les tunnels sont déjà ouverts par le premier.</param>
+    public TerminalView(SessionProfile profile, bool withTunnels = true)
     {
         _profile = profile;
+        _withTunnels = withTunnels;
         _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x16, 0x18, 0x1d);
         Children.Add(_web);
         Loaded += async (_, _) => await InitWebAsync();
@@ -115,6 +122,12 @@ public sealed class TerminalView : Grid, IDisposable
                 break;
             case "open":
                 OpenLink(m.GetProperty("url").GetString());
+                break;
+            case "focused":
+                Focused?.Invoke();
+                break;
+            case "key":
+                Shortcut?.Invoke(m.GetProperty("k").GetString() ?? "");
                 break;
         }
     }
@@ -293,7 +306,7 @@ public sealed class TerminalView : Grid, IDisposable
         client.ErrorOccurred += (_, e) => Dispatcher.BeginInvoke(() => OnShellClosed(gen, e.Exception));
 
         Info($"Connecté ({client.ConnectionInfo.ServerVersion}).");
-        StartTunnels(client);
+        if (_withTunnels) StartTunnels(client);
         SetState(SessionState.Connected);
 
         CurrentDirectory = null;
@@ -366,6 +379,31 @@ public sealed class TerminalView : Grid, IDisposable
                 Error($"Tunnel {t.Display} impossible : {ex.Message}");
             }
         }
+    }
+
+    /// <summary>
+    /// Cadre du terminal quand l'onglet est partagé : liseré en haut, couleur d'accent pour le terminal actif.
+    /// La marge reste la même actif ou non, pour ne pas redimensionner le terminal à chaque clic.
+    /// </summary>
+    public void SetFrame(bool split, bool active)
+    {
+        _web.Margin = split ? new Thickness(0, 2, 0, 0) : new Thickness(0);
+        if (split) SetResourceReference(BackgroundProperty, active ? "Accent" : "Border");
+        else ClearValue(BackgroundProperty);
+    }
+
+    /// <summary>Exécute une commande sur la connexion de ce terminal (canal séparé, invisible dans le terminal).</summary>
+    public async Task<(int ExitStatus, string Output, string Error)> RunCommandAsync(string command)
+    {
+        var client = _client;
+        if (State != SessionState.Connected || client == null) throw new InvalidOperationException("Le terminal n'est pas connecté.");
+        return await Task.Run(() =>
+        {
+            using var cmd = client.CreateCommand(command);
+            cmd.CommandTimeout = TimeSpan.FromSeconds(30);
+            var output = cmd.Execute();
+            return (cmd.ExitStatus ?? -1, output, cmd.Error);
+        });
     }
 
     public void Reconnect()
