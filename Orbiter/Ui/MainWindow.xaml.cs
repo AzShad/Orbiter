@@ -249,6 +249,19 @@ public partial class MainWindow : Window
             if (_active == tab) UpdateToolbar();
         };
 
+        // titre de l'onglet : « Serveur A + Serveur B » quand il est partagé entre deux serveurs
+        var suffix = sameName > 0 ? $" ({sameName + 1})" : "";
+        void RefreshTitle()
+        {
+            var v = tab.View;
+            title.Text = v.Profile.Name + suffix + (v.IsMultiServer ? " + " + v.Terminal2!.Profile.Name : "");
+            header.ToolTip = string.Join("\n", v.Terminals.Select(t => t.Profile).Distinct().Select(x => $"{x.KindLabel} · {x.Endpoint}"))
+                is { Length: > 0 } tip ? tip : $"{v.Profile.KindLabel} · {v.Profile.Endpoint}";
+            if (_active == tab) Title = $"{title.Text} — Orbiter";
+        }
+        view.SplitChanged += RefreshTitle;
+        view.ProfileChanged += RefreshTitle;
+
         TabStrip.Children.Add(header);
         view.Visibility = Visibility.Collapsed;
         SessionHost.Children.Add(view);
@@ -357,7 +370,7 @@ public partial class MainWindow : Window
     {
         var term = v.ActiveTerminal is { State: SessionState.Connected } a ? a : v.Terminals.FirstOrDefault(t => t.State == SessionState.Connected);
         if (term == null) { Dialogs.Warn(this, "Session déconnectée", "Connectez d'abord l'onglet au serveur."); return; }
-        var p = v.Profile;
+        var p = term.Profile; // onglet partagé entre deux serveurs : celui du terminal actif
 
         var choice = ModernDialog.Show(this, "Installer une clé SSH",
             $"La clé publique sera ajoutée à ~/.ssh/authorized_keys de {p.Username}@{p.Host}. " +
@@ -458,7 +471,7 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
-    private static IEnumerable<MenuItem> SplitMenuItems(SessionView v)
+    private IEnumerable<object> SplitMenuItems(SessionView v)
     {
         MenuItem Item(string header, string keys, bool enabled, Action a)
         {
@@ -467,11 +480,71 @@ public partial class MainWindow : Window
             return mi;
         }
         var split = v.Split != SplitMode.None;
-        yield return Item(split ? "Disposer côte à côte" : "Partager : côte à côte", "Ctrl+Maj+D",
+        yield return Item(split ? "Disposer côte à côte" : "Partager : côte à côte (même serveur)", "Ctrl+Maj+D",
             v.Split != SplitMode.SideBySide, () => v.SplitTerminal(SplitMode.SideBySide));
-        yield return Item(split ? "Disposer l'un sous l'autre" : "Partager : l'un sous l'autre", "Ctrl+Maj+E",
+        yield return Item(split ? "Disposer l'un sous l'autre" : "Partager : l'un sous l'autre (même serveur)", "Ctrl+Maj+E",
             v.Split != SplitMode.Stacked, () => v.SplitTerminal(SplitMode.Stacked));
+        yield return OtherSessionMenu(v);
         yield return Item("Fermer le terminal actif du partage", "Ctrl+Maj+W", split, () => v.CloseSplitTerminal());
+    }
+
+    /// <summary>Sous-menu « Partager avec une autre session » : sessions enregistrées (par dossier) et connexion rapide.</summary>
+    private MenuItem OtherSessionMenu(SessionView v)
+    {
+        var root = new MenuItem { Header = "Partager avec une autre session" };
+        if (v.Split != SplitMode.None)
+        {
+            root.IsEnabled = false;
+            root.ToolTip = "Fermez d'abord un des deux terminaux";
+            ToolTipService.SetShowOnDisabled(root, true);
+            return root;
+        }
+        void Open(SessionProfile p)
+        {
+            var copy = p.Clone();
+            copy.Kind = SessionKind.Ssh;
+            v.SplitTerminal(SplitMode.SideBySide, copy);
+        }
+        MenuItem SessionItem(SessionProfile p)
+        {
+            var mi = new MenuItem { Header = p.Name, InputGestureText = p.Endpoint };
+            mi.Click += (_, _) => Open(p);
+            return mi;
+        }
+        var sessions = _store.Sessions.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        foreach (var p in sessions.Where(s => string.IsNullOrEmpty(s.Folder))) root.Items.Add(SessionItem(p));
+        foreach (var g in sessions.Where(s => !string.IsNullOrEmpty(s.Folder))
+                     .GroupBy(s => s.Folder!).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var folder = new MenuItem { Header = g.Key };
+            foreach (var p in g) folder.Items.Add(SessionItem(p));
+            root.Items.Add(folder);
+        }
+        if (sessions.Count > 0) root.Items.Add(new Separator());
+        var quick = new MenuItem { Header = "Connexion rapide…" };
+        quick.Click += (_, _) =>
+        {
+            var text = PromptWindow.Ask(this, "Partager avec un autre serveur", "Adresse (utilisateur@hôte ou utilisateur@hôte:port) :");
+            if (string.IsNullOrWhiteSpace(text)) return;
+            var m = QuickRx.Match(text.Trim());
+            if (!m.Success || !m.Groups["u"].Success)
+            {
+                Dialogs.Warn(this, "Adresse invalide", "Format attendu : utilisateur@hôte ou utilisateur@hôte:port");
+                return;
+            }
+            Open(new SessionProfile
+            {
+                Name = $"{m.Groups["u"].Value}@{m.Groups["h"].Value}",
+                Host = m.Groups["h"].Value.Trim('[', ']'),
+                Port = m.Groups["p"].Success ? int.Parse(m.Groups["p"].Value) : 22,
+                Username = m.Groups["u"].Value,
+                Kind = SessionKind.Ssh,
+                Auth = AuthKind.Password,
+                IsTransient = true,
+            });
+        };
+        root.Items.Add(quick);
+        return root;
     }
 
     private void Reconnect_Click(object sender, RoutedEventArgs e) => _active?.View.Reconnect();
@@ -577,9 +650,9 @@ public partial class MainWindow : Window
     private List<(string Name, TerminalView Term)> CommandTargets()
     {
         if (_sendToAll)
-            return _tabs.SelectMany(t => t.View.Terminals.Where(x => x.State == SessionState.Connected).Select(x => (t.Title.Text, x))).ToList();
+            return _tabs.SelectMany(t => t.View.Terminals.Where(x => x.State == SessionState.Connected).Select(x => (x.Profile.Name, x))).ToList();
         return _active is { } a && a.View.ActiveTerminal is { State: SessionState.Connected } term
-            ? new List<(string, TerminalView)> { (a.Title.Text, term) }
+            ? new List<(string, TerminalView)> { (term.Profile.Name, term) }
             : new List<(string, TerminalView)>();
     }
 

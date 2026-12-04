@@ -31,6 +31,8 @@ public sealed class TerminalView : Grid, IDisposable
     private bool _flushScheduled;
 
     public SessionState State { get; private set; } = SessionState.Idle;
+    /// <summary>Session (serveur) de ce terminal.</summary>
+    public SessionProfile Profile => _profile;
     public event Action<SessionState>? StateChanged;
     /// <summary>Déclenché à chaque connexion réussie.</summary>
     public event Action? Connected;

@@ -525,6 +525,7 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="check" Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="12" Width="20"
                                        VerticalAlignment="Center" Foreground="{DynamicResource Accent}" Visibility="Collapsed" Opacity="0"/>
@@ -532,9 +533,28 @@
                             <TextBlock x:Name="gesture" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="28,0,0,0"
                                        VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="11.5"
                                        Foreground="{DynamicResource Muted}"/>
+                            <!-- sous-menu : flèche + fenêtre surgissante à droite -->
+                            <TextBlock x:Name="arrow" Grid.Column="3" Text="&#xE76C;" FontFamily="{StaticResource Icons}" FontSize="10"
+                                       Margin="18,0,-8,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                            <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                                   Placement="Right" HorizontalOffset="14" VerticalOffset="-11" AllowsTransparency="True" Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Border Background="{DynamicResource MenuBg}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                                        CornerRadius="7" Padding="4" MinWidth="180">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="480">
+                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="arrow" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsSubmenuOpen" Value="True">
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBg}"/>
+                        </Trigger>
                         <Trigger Property="IsCheckable" Value="True">
                             <Setter TargetName="check" Property="Visibility" Value="Visible"/>
                         </Trigger>

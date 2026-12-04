@@ -2,6 +2,13 @@
 
 Toutes les versions d'Orbiter. Format : [SemVer](https://semver.org/lang/fr/) — `MAJEUR.MINEUR.CORRECTIF`.
 
+## [1.10.0] - 2026-12-04
+- Un onglet peut maintenant être partagé entre deux serveurs différents : clic droit sur l'onglet (ou bouton de partage) › « Partager avec une autre session », puis choisir une session enregistrée (rangée par dossier) ou une connexion rapide
+- Quand l'onglet affiche deux serveurs, une barre « Fichiers de » en haut du panneau SFTP permet de choisir le serveur dont on voit les fichiers ; chaque serveur garde son propre explorateur
+- Avec le suivi du dossier du terminal activé, le panneau SFTP passe automatiquement au serveur du terminal sur lequel on clique
+- Le titre de l'onglet indique les deux serveurs, et les commandes enregistrées affichent le nom du serveur qui les reçoit
+- Les menus contextuels gèrent désormais les sous-menus
+
 ## [1.9.0] - 2026-12-04
 - Terminal partagé : ouvrez un second terminal sur le même serveur, côte à côte (Ctrl+Maj+D) ou l'un sous l'autre (Ctrl+Maj+E), depuis le nouveau bouton de la barre du haut ou le clic droit sur l'onglet ; Ctrl+Maj+W ferme le terminal actif
 - Le terminal actif (liseré coloré) reçoit les commandes enregistrées et c'est lui que suit le panneau SFTP
