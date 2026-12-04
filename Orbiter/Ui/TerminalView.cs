@@ -19,8 +19,8 @@ public sealed class TerminalView : Grid, IDisposable
     private readonly SessionProfile _profile;
     private readonly bool _withTunnels;
     private readonly WebView2 _web = new();
-    private SshClient? _client;
-    private ShellStream? _shell;
+    private SshClient? _client;   // SSH uniquement (commandes en arrière-plan, tunnels)
+    private ITerminalIo? _io;     // liaison active : SSH, Telnet ou port série
     private int _generation;
     private uint _cols = 120, _rows = 30;
     private bool _webReady, _initStarted, _disposed;
@@ -111,7 +111,7 @@ public sealed class TerminalView : Grid, IDisposable
             case "resize":
                 _cols = m.GetProperty("cols").GetUInt32();
                 _rows = m.GetProperty("rows").GetUInt32();
-                try { _shell?.ChangeWindowSize(_cols, _rows, 0, 0); } catch { }
+                try { _io?.Resize(_cols, _rows); } catch { }
                 break;
             case "copy":
                 var text = m.GetProperty("d").GetString();
@@ -152,13 +152,18 @@ public sealed class TerminalView : Grid, IDisposable
 
     private void OnInput(string data)
     {
-        if (State == SessionState.Connected && _shell != null)
+        if (State == SessionState.Connected && _io != null)
         {
             try
             {
                 var bytes = Encoding.UTF8.GetBytes(data);
-                _shell.Write(bytes, 0, bytes.Length);
-                _shell.Flush();
+                _io.Write(bytes);
+                // écho local (port série) : l'équipement ne renvoie pas ce qui est tapé
+                if (_profile.Kind == SessionKind.Serial && _profile.LocalEcho)
+                {
+                    var echo = Encoding.UTF8.GetBytes(data.Replace("\r", "\r\n").Replace("\x7f", "\b \b"));
+                    Enqueue(echo, echo.Length);
+                }
             }
             catch (Exception ex) { OnShellClosed(_generation, ex); }
         }
@@ -243,11 +248,96 @@ public sealed class TerminalView : Grid, IDisposable
         StateChanged?.Invoke(s);
     }
 
-    public async void Connect()
+    public void Connect()
     {
         if (_disposed || State is SessionState.Connecting or SessionState.Connected) return;
         if (!_webReady) return; // la connexion démarrera quand le terminal sera prêt
+        if (_profile.Kind == SessionKind.Telnet) ConnectTelnet();
+        else if (_profile.Kind == SessionKind.Serial) ConnectSerial();
+        else ConnectSsh();
+    }
 
+    /// <summary>Liaison établie : mémorise-la, lance la lecture et prévient l'onglet.</summary>
+    private void Attach(ITerminalIo io, string info)
+    {
+        _io = io;
+        var gen = ++_generation;
+        Info(info);
+        SetState(SessionState.Connected);
+        CurrentDirectory = null;
+        var reader = new Thread(() => ReadLoop(io, gen)) { IsBackground = true, Name = "terminal-read" };
+        reader.Start();
+        Connected?.Invoke();
+        FocusTerminal();
+    }
+
+    private void Failed(string message)
+    {
+        Error("Échec : " + message);
+        SetState(SessionState.Disconnected);
+        Warn("[Appuyez sur R pour réessayer]");
+    }
+
+    private async void ConnectTelnet()
+    {
+        SetState(SessionState.Connecting);
+        Info($"Connexion Telnet à {_profile.Host}:{_profile.Port}…");
+        TelnetIo io;
+        try
+        {
+            io = await TelnetIo.ConnectAsync(_profile.Host, _profile.Port, _cols, _rows);
+        }
+        catch (Exception ex)
+        {
+            if (_disposed) return;
+            Failed(SshConnector.Describe(ex));
+            return;
+        }
+        if (_disposed) { io.Dispose(); return; }
+        Warn("Telnet n'est pas chiffré : à réserver au réseau local et aux équipements qui n'ont pas SSH.");
+        Attach(io, "Connecté.");
+    }
+
+    private async void ConnectSerial()
+    {
+        SetState(SessionState.Connecting);
+        Info($"Ouverture de {_profile.ComPort} ({_profile.BaudRate} bauds, {_profile.DataBits}{ParityLetter(_profile.Parity)}{StopLabel(_profile.StopBits)})…");
+        SerialIo io;
+        try
+        {
+            io = await Task.Run(() => SerialIo.Open(_profile));
+        }
+        catch (Exception ex)
+        {
+            if (_disposed) return;
+            Failed(ex.Message);
+            return;
+        }
+        if (_disposed) { io.Dispose(); return; }
+        Attach(io, "Port ouvert. Appuyez sur Entrée si l'équipement n'affiche rien.");
+    }
+
+    private static string ParityLetter(SerialParity p) => p switch
+    {
+        SerialParity.Odd => "O", SerialParity.Even => "E", SerialParity.Mark => "M", SerialParity.Space => "S", _ => "N",
+    };
+
+    private static string StopLabel(SerialStopBits s) => s switch
+    {
+        SerialStopBits.OnePointFive => "1,5", SerialStopBits.Two => "2", _ => "1",
+    };
+
+    /// <summary>Envoie un signal Break (port série, Telnet).</summary>
+    public void SendBreak()
+    {
+        if (State != SessionState.Connected || _io == null) return;
+        var io = _io;
+        Task.Run(() => { try { io.SendBreak(); } catch { } });
+        FocusTerminal();
+    }
+
+    private async void ConnectSsh()
+    {
         ConnectionInfo? ci;
         try
         {
@@ -303,22 +393,13 @@ public sealed class TerminalView : Grid, IDisposable
         if (_disposed) { shell.Dispose(); client.Dispose(); return; }
 
         _client = client;
-        _shell = shell;
-        var gen = ++_generation;
-        client.ErrorOccurred += (_, e) => Dispatcher.BeginInvoke(() => OnShellClosed(gen, e.Exception));
-
-        Info($"Connecté ({client.ConnectionInfo.ServerVersion}).");
+        var expectedGen = _generation + 1;
+        client.ErrorOccurred += (_, e) => Dispatcher.BeginInvoke(() => OnShellClosed(expectedGen, e.Exception));
         if (_withTunnels) StartTunnels(client);
-        SetState(SessionState.Connected);
-
-        CurrentDirectory = null;
-        var reader = new Thread(() => ReadLoop(shell, gen)) { IsBackground = true, Name = "ssh-read" };
-        reader.Start();
-        Connected?.Invoke();
-        FocusTerminal();
+        Attach(new SshIo(client, shell), $"Connecté ({client.ConnectionInfo.ServerVersion}).");
     }
 
-    private void ReadLoop(ShellStream shell, int gen)
+    private void ReadLoop(ITerminalIo shell, int gen)
     {
         var buf = new byte[32 * 1024];
         var osc7 = new Osc7Scanner();
@@ -347,9 +428,7 @@ public sealed class TerminalView : Grid, IDisposable
     {
         if (gen != _generation || State != SessionState.Connected) return;
         Flush();
-        var client = _client; var shell = _shell;
-        _client = null; _shell = null;
-        Task.Run(() => { try { shell?.Dispose(); } catch { } try { client?.Dispose(); } catch { } });
+        DropConnection();
         if (_disposed) return;
         PostText("\r\n");
         if (error != null && error is not ObjectDisposedException) Error("Connexion perdue : " + SshConnector.Describe(error));
@@ -413,13 +492,23 @@ public sealed class TerminalView : Grid, IDisposable
         if (State == SessionState.Connected)
         {
             _generation++;
-            var client = _client; var shell = _shell;
-            _client = null; _shell = null;
-            Task.Run(() => { try { shell?.Dispose(); } catch { } try { client?.Dispose(); } catch { } });
+            DropConnection();
             SetState(SessionState.Disconnected);
             PostText("\r\n");
         }
         Connect();
+    }
+
+    /// <summary>Ferme la liaison en arrière-plan (la fermeture SSH peut prendre un moment).</summary>
+    private void DropConnection()
+    {
+        var io = _io; var client = _client;
+        _io = null; _client = null;
+        Task.Run(() =>
+        {
+            try { io?.Dispose(); } catch { }
+            try { client?.Dispose(); } catch { }
+        });
     }
 
     public void Dispose()
@@ -427,9 +516,7 @@ public sealed class TerminalView : Grid, IDisposable
         if (_disposed) return;
         _disposed = true;
         _generation++;
-        var client = _client; var shell = _shell;
-        _client = null; _shell = null;
-        Task.Run(() => { try { shell?.Dispose(); } catch { } try { client?.Dispose(); } catch { } });
+        DropConnection();
         try { _web.Dispose(); } catch { }
     }
 }

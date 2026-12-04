@@ -148,30 +148,67 @@ public partial class MainWindow : Window
     private void QuickSsh_Click(object sender, RoutedEventArgs e) => QuickConnect(SessionKind.Ssh);
     private void QuickSftp_Click(object sender, RoutedEventArgs e) => QuickConnect(SessionKind.Sftp);
 
-    private void QuickConnect(SessionKind kind)
+    private static readonly Regex SerialRx = new(@"^(?<c>COM\d{1,3})(?:[:@](?<b>\d{3,7}))?$", RegexOptions.IgnoreCase);
+    private const string QuickFormats =
+        "Formats acceptés :\n• utilisateur@hôte ou utilisateur@hôte:port (SSH / SFTP)\n• telnet://hôte ou telnet://hôte:port\n• COM3 ou COM3:9600 (port série)";
+
+    /// <summary>
+    /// Lit une adresse de connexion rapide : « user@hôte[:port] », « telnet://hôte[:port] », « ssh:// », « sftp:// »
+    /// ou « COM3[:9600] ». Demande l'utilisateur si besoin (SSH). Null si annulé ou invalide (message déjà affiché).
+    /// </summary>
+    private SessionProfile? ParseQuickAddress(string text, SessionKind kind, bool askUser = true)
     {
-        var text = QuickBox.Text.Trim();
+        text = text.Trim();
+        var s = SerialRx.Match(text);
+        if (s.Success)
+        {
+            var port = s.Groups["c"].Value.ToUpperInvariant();
+            var baud = s.Groups["b"].Success ? int.Parse(s.Groups["b"].Value) : 115200;
+            return new SessionProfile { Name = port, Kind = SessionKind.Serial, ComPort = port, BaudRate = baud, IsTransient = true };
+        }
+        foreach (var (scheme, k) in new[] { ("telnet://", SessionKind.Telnet), ("ssh://", SessionKind.Ssh), ("sftp://", SessionKind.Sftp) })
+            if (text.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) { kind = k; text = text[scheme.Length..].TrimEnd('/'); break; }
+
         var m = QuickRx.Match(text);
         if (!m.Success)
         {
-            Dialogs.Warn(this, "Adresse invalide", "Format attendu : utilisateur@hôte ou utilisateur@hôte:port");
-            return;
+            Dialogs.Warn(this, "Adresse invalide", QuickFormats);
+            return null;
         }
+        var host = m.Groups["h"].Value;
         var user = m.Groups["u"].Success ? m.Groups["u"].Value : null;
-        user ??= PromptWindow.Ask(this, "Connexion rapide", $"Nom d'utilisateur pour {m.Groups["h"].Value} :", initial: Environment.UserName.ToLowerInvariant());
-        if (string.IsNullOrWhiteSpace(user)) return;
-
-        var p = new SessionProfile
+        if (kind == SessionKind.Telnet)
         {
-            Name = $"{user}@{m.Groups["h"].Value}",
-            Host = m.Groups["h"].Value.Trim('[', ']'),
+            // Telnet : l'identifiant se tape dans le terminal, à l'invite du serveur
+            return new SessionProfile
+            {
+                Name = host, Kind = SessionKind.Telnet, Host = host.Trim('[', ']'), Username = "",
+                Port = m.Groups["p"].Success ? int.Parse(m.Groups["p"].Value) : 23, IsTransient = true,
+            };
+        }
+        if (user == null && askUser)
+            user = PromptWindow.Ask(this, "Connexion rapide", $"Nom d'utilisateur pour {host} :", initial: Environment.UserName.ToLowerInvariant());
+        if (string.IsNullOrWhiteSpace(user))
+        {
+            if (!askUser) Dialogs.Warn(this, "Adresse invalide", QuickFormats);
+            return null;
+        }
+        return new SessionProfile
+        {
+            Name = $"{user}@{host}",
+            Host = host.Trim('[', ']'),
             Port = m.Groups["p"].Success ? int.Parse(m.Groups["p"].Value) : 22,
             Username = user,
             Kind = kind,
             Auth = AuthKind.Password,
             IsTransient = true,
         };
-        OpenSession(p, kind, alreadyCopied: true);
+    }
+
+    private void QuickConnect(SessionKind kind)
+    {
+        if (ParseQuickAddress(QuickBox.Text, kind) is { } p)
+            OpenSession(p, p.Kind, alreadyCopied: true);
     }
 
     // ---------- Onglets ----------
@@ -185,7 +222,7 @@ public partial class MainWindow : Window
         var dot = new Ellipse { Width = 8, Height = 8, Fill = DotIdle, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
         var glyph = new TextBlock
         {
-            Text = kind == SessionKind.Ssh ? "" : "",
+            Text = SessionProfile.GlyphFor(kind),
             FontFamily = (FontFamily)FindResource("Icons"),
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -280,15 +317,27 @@ public partial class MainWindow : Window
         }
         Item("Reconnecter", () => tab.View.Reconnect());
         Item("Dupliquer l'onglet", () => OpenSession(tab.View.Profile, tab.View.Profile.Kind));
-        if (tab.View.Profile.Kind == SessionKind.Ssh)
+        var v = tab.View;
+        if (v.Terminal != null)
         {
-            Item("Afficher / masquer le panneau SFTP", () => tab.View.ShowSftpPanel(!tab.View.SftpPanelVisible));
-            Item("Ouvrir un onglet SFTP", () => OpenSession(tab.View.Profile, SessionKind.Sftp));
+            if (v.CanShowSftp)
+                Item("Afficher / masquer le panneau SFTP", () => v.ShowSftpPanel(!v.SftpPanelVisible));
+            if (v.Profile.Kind == SessionKind.Ssh)
+                Item("Ouvrir un onglet SFTP", () => OpenSession(v.Profile, SessionKind.Sftp));
             menu.Items.Add(new Separator());
-            foreach (var mi in SplitMenuItems(tab.View)) menu.Items.Add(mi);
-            menu.Items.Add(new Separator());
-            var install = Item("Installer une clé SSH sur ce serveur…", () => InstallKey(tab.View));
-            menu.Opened += (_, _) => install.IsEnabled = tab.View.Terminals.Any(t => t.State == SessionState.Connected);
+            foreach (var mi in SplitMenuItems(v)) menu.Items.Add(mi);
+            if (v.Terminals.Any(t => t.Profile.IsSsh))
+            {
+                menu.Items.Add(new Separator());
+                var install = Item("Installer une clé SSH sur ce serveur…", () => InstallKey(v));
+                install.IsEnabled = v.Terminals.Any(t => t.Profile.IsSsh && t.State == SessionState.Connected);
+            }
+            if (v.ActiveTerminal is { } at && !at.Profile.IsSsh)
+            {
+                menu.Items.Add(new Separator());
+                var brk = Item(at.Profile.Kind == SessionKind.Serial ? "Envoyer un signal Break" : "Envoyer Break (Telnet)", () => at.SendBreak());
+                brk.IsEnabled = at.State == SessionState.Connected;
+            }
         }
         if (tab.View.Profile.IsTransient)
         {
@@ -360,7 +409,7 @@ public partial class MainWindow : Window
     private void UpdateToolbar()
     {
         ReconnectBtn.IsEnabled = _active != null;
-        SftpToggleBtn.IsEnabled = _active?.View.Profile.Kind == SessionKind.Ssh;
+        SftpToggleBtn.IsEnabled = _active?.View.CanShowSftp == true;
         SplitBtn.IsEnabled = _active?.View.Terminal != null;
     }
 
@@ -368,7 +417,8 @@ public partial class MainWindow : Window
 
     private async void InstallKey(SessionView v)
     {
-        var term = v.ActiveTerminal is { State: SessionState.Connected } a ? a : v.Terminals.FirstOrDefault(t => t.State == SessionState.Connected);
+        var term = v.ActiveTerminal is { State: SessionState.Connected, Profile.IsSsh: true } a ? a
+            : v.Terminals.FirstOrDefault(t => t.State == SessionState.Connected && t.Profile.IsSsh);
         if (term == null) { Dialogs.Warn(this, "Session déconnectée", "Connectez d'abord l'onglet au serveur."); return; }
         var p = term.Profile; // onglet partagé entre deux serveurs : celui du terminal actif
 
@@ -502,12 +552,12 @@ public partial class MainWindow : Window
         void Open(SessionProfile p)
         {
             var copy = p.Clone();
-            copy.Kind = SessionKind.Ssh;
+            if (copy.Kind == SessionKind.Sftp) copy.Kind = SessionKind.Ssh; // une session SFTP s'ouvre ici en terminal
             v.SplitTerminal(SplitMode.SideBySide, copy);
         }
         MenuItem SessionItem(SessionProfile p)
         {
-            var mi = new MenuItem { Header = p.Name, InputGestureText = p.Endpoint };
+            var mi = new MenuItem { Header = p.Name, InputGestureText = p.IsSsh ? p.Endpoint : $"{p.KindLabel} · {p.Endpoint}" };
             mi.Click += (_, _) => Open(p);
             return mi;
         }
@@ -524,24 +574,10 @@ public partial class MainWindow : Window
         var quick = new MenuItem { Header = "Connexion rapide…" };
         quick.Click += (_, _) =>
         {
-            var text = PromptWindow.Ask(this, "Partager avec un autre serveur", "Adresse (utilisateur@hôte ou utilisateur@hôte:port) :");
+            var text = PromptWindow.Ask(this, "Partager avec un autre serveur",
+                "Adresse (utilisateur@hôte[:port], telnet://hôte[:port] ou COM3[:9600]) :");
             if (string.IsNullOrWhiteSpace(text)) return;
-            var m = QuickRx.Match(text.Trim());
-            if (!m.Success || !m.Groups["u"].Success)
-            {
-                Dialogs.Warn(this, "Adresse invalide", "Format attendu : utilisateur@hôte ou utilisateur@hôte:port");
-                return;
-            }
-            Open(new SessionProfile
-            {
-                Name = $"{m.Groups["u"].Value}@{m.Groups["h"].Value}",
-                Host = m.Groups["h"].Value.Trim('[', ']'),
-                Port = m.Groups["p"].Success ? int.Parse(m.Groups["p"].Value) : 22,
-                Username = m.Groups["u"].Value,
-                Kind = SessionKind.Ssh,
-                Auth = AuthKind.Password,
-                IsTransient = true,
-            });
+            if (ParseQuickAddress(text, SessionKind.Ssh, askUser: false) is { } p) Open(p);
         };
         root.Items.Add(quick);
         return root;

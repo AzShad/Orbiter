@@ -82,7 +82,7 @@ public sealed class SessionView : Grid, IDisposable
         Children.Add(_termArea);
         WireTerminal(Terminal);
 
-        if (profile.AutoSftpPanel)
+        if (profile.IsSsh && profile.AutoSftpPanel)
             Terminal.Connected += () => { if (!SftpPanelVisible) ShowSftpPanel(true); };
     }
 
@@ -147,6 +147,13 @@ public sealed class SessionView : Grid, IDisposable
         if (Terminal2 == null)
         {
             var profile = other ?? Profile;
+            if (profile.Kind == SessionKind.Serial && Terminals.Any(t => t.Profile.Kind == SessionKind.Serial &&
+                    string.Equals(t.Profile.ComPort, profile.ComPort, StringComparison.OrdinalIgnoreCase)))
+            {
+                Dialogs.Warn(Window.GetWindow(this), "Port déjà utilisé",
+                    $"{profile.ComPort} est déjà ouvert dans cet onglet : un port série ne peut être ouvert qu'une seule fois.");
+                return;
+            }
             // autre serveur : ses propres tunnels ; même serveur : ils sont déjà ouverts par le premier terminal
             Terminal2 = new TerminalView(profile, withTunnels: other != null);
             WireTerminal(Terminal2);
@@ -270,7 +277,8 @@ public sealed class SessionView : Grid, IDisposable
         if (Sftp == b)
         {
             Sftp = null;
-            if (SftpPanelVisible && Terminal != null) SelectSftp(Terminal.Profile);
+            if (SftpPanelVisible && Terminals.FirstOrDefault(t => t.Profile.IsSsh) is { } other) SelectSftp(other.Profile);
+            else if (SftpPanelVisible) ShowSftpPanel(false);
         }
     }
 
@@ -281,7 +289,7 @@ public sealed class SessionView : Grid, IDisposable
     /// <summary>Affiche dans le panneau l'explorateur SFTP de cette session (connecté au besoin).</summary>
     public void SelectSftp(SessionProfile profile)
     {
-        if (_sftpPane == null) return;
+        if (_sftpPane == null || !profile.IsSsh) return;
         var b = GetOrCreateSftp(profile);
         foreach (var x in _sftps.Values) x.Visibility = x == b ? Visibility.Visible : Visibility.Collapsed;
         Sftp = b;
@@ -294,7 +302,7 @@ public sealed class SessionView : Grid, IDisposable
     private void UpdateServerBar()
     {
         if (_serverBar == null) return;
-        if (!IsMultiServer || Terminal == null || Terminal2 == null)
+        if (!IsMultiServer || Terminal == null || Terminal2 == null || !Terminal.Profile.IsSsh || !Terminal2.Profile.IsSsh)
         {
             _serverBar.Visibility = Visibility.Collapsed;
             return;
@@ -344,7 +352,7 @@ public sealed class SessionView : Grid, IDisposable
 
     private void FollowNow()
     {
-        if (!_follow || !SftpPanelVisible || ActiveTerminal is not { } term) return;
+        if (!_follow || !SftpPanelVisible || ActiveTerminal is not { } term || !term.Profile.IsSsh) return;
         // en mode suivi, le panneau affiche aussi le serveur du terminal actif
         if (SftpProfile != term.Profile) { SelectSftp(term.Profile); return; }
         if (Sftp is not { State: SessionState.Connected } s || term.CurrentDirectory is not { } dir) return;
@@ -396,19 +404,25 @@ public sealed class SessionView : Grid, IDisposable
         UpdateServerBar();
     }
 
-    public bool SftpPanelVisible => _sftpColumn != null && _sftpColumn.Width.Value > 0;
+    /// <summary>Au moins un terminal SSH dans l'onglet (Telnet et série n'ont pas d'explorateur de fichiers).</summary>
+    public bool CanShowSftp => Terminals.Any(t => t.Profile.IsSsh);
+
+    public bool SftpPanelVisible =>_sftpColumn != null && _sftpColumn.Width.Value > 0;
 
     /// <summary>Affiche (et connecte si besoin) le panneau SFTP à gauche des terminaux.</summary>
     public void ShowSftpPanel(bool show)
     {
         if (Terminal == null || _sftpColumn == null || _splitter == null || _sftpPane == null) return;
+        // serveur affiché : celui déjà choisi, sinon le terminal actif, sinon un autre terminal SSH de l'onglet
+        var target = SftpProfile ?? new[] { ActiveTerminal?.Profile, Profile, Terminal2?.Profile }.FirstOrDefault(p => p?.IsSsh == true);
+        if (show && target == null) return;
         if (show)
         {
             if (_sftpColumn.Width.Value == 0) _sftpColumn.Width = new GridLength(440);
             _splitter.Visibility = Visibility.Visible;
             _sftpPane.Visibility = Visibility.Visible;
             // par défaut : le serveur déjà affiché, sinon celui du terminal actif
-            SelectSftp(SftpProfile ?? ActiveTerminal?.Profile ?? Profile);
+            SelectSftp(target!);
         }
         else
         {

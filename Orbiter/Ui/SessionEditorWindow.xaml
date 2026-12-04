@@ -46,8 +46,8 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="34"/>
                         <RowDefinition Height="34"/>
-                        <RowDefinition Height="34"/>
-                        <RowDefinition Height="34"/>
+                        <RowDefinition x:Name="HostRow" Height="34"/>
+                        <RowDefinition x:Name="UserRow" Height="34"/>
                         <RowDefinition Height="34"/>
                     </Grid.RowDefinitions>
                     <TextBlock Text="Nom" Style="{StaticResource Label}"/>
@@ -55,16 +55,22 @@
 
                     <TextBlock Grid.Row="1" Text="Type" Style="{StaticResource Label}"/>
                     <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal" VerticalAlignment="Center">
-                        <RadioButton x:Name="KindSsh" Content="SSH (terminal)" IsChecked="True" Margin="0,0,22,0" Checked="Kind_Changed"/>
-                        <RadioButton x:Name="KindSftp" Content="SFTP (fichiers seulement)" Checked="Kind_Changed"/>
+                        <RadioButton x:Name="KindSsh" Content="SSH" IsChecked="True" Margin="0,0,18,0" Checked="Kind_Changed"
+                                     ToolTip="Terminal sécurisé, avec explorateur de fichiers et tunnels"/>
+                        <RadioButton x:Name="KindSftp" Content="SFTP (fichiers)" Margin="0,0,18,0" Checked="Kind_Changed"
+                                     ToolTip="Explorateur de fichiers seul, sans terminal"/>
+                        <RadioButton x:Name="KindTelnet" Content="Telnet" Margin="0,0,18,0" Checked="Kind_Changed"
+                                     ToolTip="Terminal non chiffré, pour les anciens équipements réseau"/>
+                        <RadioButton x:Name="KindSerial" Content="Port série" Checked="Kind_Changed"
+                                     ToolTip="Console d'un équipement branché en USB-série / RS-232 (COM)"/>
                     </StackPanel>
 
-                    <TextBlock Grid.Row="2" Text="Hôte" Style="{StaticResource Label}"/>
+                    <TextBlock x:Name="HostLabel" Grid.Row="2" Text="Hôte" Style="{StaticResource Label}"/>
                     <TextBox x:Name="HostBox" Grid.Row="2" Grid.Column="1" Height="28" ToolTip="Nom d'hôte ou adresse IP"/>
-                    <TextBlock Grid.Row="2" Grid.Column="2" Text="Port" Style="{StaticResource Label}" Margin="12,0,8,0"/>
+                    <TextBlock x:Name="PortLabel" Grid.Row="2" Grid.Column="2" Text="Port" Style="{StaticResource Label}" Margin="12,0,8,0"/>
                     <TextBox x:Name="PortBox" Grid.Row="2" Grid.Column="3" Height="28" Text="22"/>
 
-                    <TextBlock Grid.Row="3" Text="Utilisateur" Style="{StaticResource Label}"/>
+                    <TextBlock x:Name="UserLabel" Grid.Row="3" Text="Utilisateur" Style="{StaticResource Label}"/>
                     <TextBox x:Name="UserBox" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Height="28"/>
 
                     <TextBlock Grid.Row="4" Text="Dossier" Style="{StaticResource Label}"/>
@@ -82,7 +88,75 @@
                 </Grid>
             </Border>
 
+            <!-- Port série -->
+            <StackPanel x:Name="SerialSection" Visibility="Collapsed">
+                <TextBlock Text="PORT SÉRIE" Style="{StaticResource CardTitle}"/>
+                <Border Style="{StaticResource Card}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="100"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="34"/>
+                            <RowDefinition Height="34"/>
+                            <RowDefinition Height="34"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Port" Style="{StaticResource Label}"/>
+                        <Grid Grid.Column="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="ComPortBox" Height="28" IsEditable="True" ToolTip="Port COM de l'adaptateur (ex. COM3)"/>
+                            <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Height="28" Padding="8,0"
+                                    Click="RefreshPorts_Click" ToolTip="Actualiser la liste des ports">
+                                <TextBlock Text="&#xE72C;" FontFamily="{StaticResource Icons}" FontSize="11"/>
+                            </Button>
+                        </Grid>
+                        <TextBlock Grid.Column="2" Text="Vitesse" Style="{StaticResource Label}" Margin="14,0,10,0"/>
+                        <ComboBox x:Name="BaudBox" Grid.Column="3" Height="28" IsEditable="True" ToolTip="Débit en bauds (115200 ou 9600 le plus souvent)"/>
+
+                        <TextBlock Grid.Row="1" Text="Données" Style="{StaticResource Label}"/>
+                        <ComboBox x:Name="DataBitsBox" Grid.Row="1" Grid.Column="1" Height="28">
+                            <ComboBoxItem Content="8 bits"/>
+                            <ComboBoxItem Content="7 bits"/>
+                            <ComboBoxItem Content="6 bits"/>
+                            <ComboBoxItem Content="5 bits"/>
+                        </ComboBox>
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="Parité" Style="{StaticResource Label}" Margin="14,0,10,0"/>
+                        <ComboBox x:Name="ParityBox" Grid.Row="1" Grid.Column="3" Height="28">
+                            <ComboBoxItem Content="Aucune"/>
+                            <ComboBoxItem Content="Impaire"/>
+                            <ComboBoxItem Content="Paire"/>
+                            <ComboBoxItem Content="Marque"/>
+                            <ComboBoxItem Content="Espace"/>
+                        </ComboBox>
+
+                        <TextBlock Grid.Row="2" Text="Bits d'arrêt" Style="{StaticResource Label}"/>
+                        <ComboBox x:Name="StopBitsBox" Grid.Row="2" Grid.Column="1" Height="28">
+                            <ComboBoxItem Content="1"/>
+                            <ComboBoxItem Content="1,5"/>
+                            <ComboBoxItem Content="2"/>
+                        </ComboBox>
+                        <TextBlock Grid.Row="2" Grid.Column="2" Text="Contrôle" Style="{StaticResource Label}" Margin="14,0,10,0"/>
+                        <ComboBox x:Name="FlowBox" Grid.Row="2" Grid.Column="3" Height="28" ToolTip="Contrôle de flux">
+                            <ComboBoxItem Content="Aucun"/>
+                            <ComboBoxItem Content="Matériel (RTS/CTS)"/>
+                            <ComboBoxItem Content="Logiciel (XON/XOFF)"/>
+                        </ComboBox>
+
+                        <CheckBox x:Name="LocalEchoBox" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,8,0,2"
+                                  Content="Écho local (si l'équipement ne renvoie pas ce qui est tapé)"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+
             <!-- Authentification -->
+            <StackPanel x:Name="AuthSection">
             <TextBlock Text="AUTHENTIFICATION" Style="{StaticResource CardTitle}"/>
             <Border Style="{StaticResource Card}">
                 <StackPanel>
@@ -116,8 +190,10 @@
                     </Grid>
                 </StackPanel>
             </Border>
+            </StackPanel>
 
             <!-- Options -->
+            <StackPanel x:Name="OptionsSection">
             <TextBlock Text="OPTIONS" Style="{StaticResource CardTitle}"/>
             <Border Style="{StaticResource Card}">
                 <StackPanel>
@@ -132,6 +208,7 @@
                     </Grid>
                 </StackPanel>
             </Border>
+            </StackPanel>
 
             <!-- Tunnels -->
             <StackPanel x:Name="TunnelSection">

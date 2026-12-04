@@ -237,8 +237,11 @@ public partial class MainWindow
         {
             case SessionProfile p:
                 Item("Ouvrir", () => OpenSession(p, p.Kind), bold: true);
-                Item("Ouvrir en SSH (terminal)", () => OpenSession(p, SessionKind.Ssh));
-                Item("Ouvrir en SFTP (fichiers)", () => OpenSession(p, SessionKind.Sftp));
+                if (p.IsSsh)
+                {
+                    Item("Ouvrir en SSH (terminal)", () => OpenSession(p, SessionKind.Ssh));
+                    Item("Ouvrir en SFTP (fichiers)", () => OpenSession(p, SessionKind.Sftp));
+                }
                 menu.Items.Add(new Separator());
                 Item("Modifier…", () => EditSession_Click(this, new RoutedEventArgs()));
                 Item("Dupliquer", () => DuplicateSession_Click(this, new RoutedEventArgs()));

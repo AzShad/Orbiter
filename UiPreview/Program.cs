@@ -56,6 +56,8 @@ public static class Program
                     new FolderRow { Name = "Production", Count = 3, Collapsed = true },
                     new FolderRow { Name = "Tests", Count = 1 },
                     S("Fichiers test", "test.exemple.fr", "Tests", sftp: true),
+                    new Orbiter.Core.SessionProfile { Name = "Switch cœur", Kind = Orbiter.Core.SessionKind.Telnet, Host = "10.0.0.2", Port = 23 },
+                    new Orbiter.Core.SessionProfile { Name = "Console onduleur", Kind = Orbiter.Core.SessionKind.Serial, ComPort = "COM3", BaudRate = 9600 },
                 };
             }
             await Task.Delay(900);
@@ -71,6 +73,10 @@ public static class Program
             await Modal(theme + "_saved", () => Dialogs.Confirm(main, "Session enregistrée",
                 "La session « Serveur web » a été ajoutée. Se connecter maintenant ?", "Se connecter", "Plus tard", DialogKind.Success));
             await Modal(theme + "_editor", () => SessionEditorWindow.Edit(main, null));
+            await Modal(theme + "_editor_telnet", () => SessionEditorWindow.Edit(main,
+                new Orbiter.Core.SessionProfile { Name = "Switch cœur", Kind = Orbiter.Core.SessionKind.Telnet, Host = "10.0.0.2", Port = 23 }));
+            await Modal(theme + "_editor_serial", () => SessionEditorWindow.Edit(main,
+                new Orbiter.Core.SessionProfile { Name = "Console onduleur", Kind = Orbiter.Core.SessionKind.Serial, ComPort = "COM3", BaudRate = 9600 }));
             await Modal(theme + "_update", () => UpdateUi.Offer(main, new Orbiter.Core.UpdateInfo(new Version(1, 4, 0),
                 "•  Vérification des mises à jour au démarrage\n•  Mise à jour en un clic (installeur ou version portable)",
                 "https://github.com/", "https://github.com/x.exe", "Orbiter-Setup-1.4.0.exe", 1, null)));

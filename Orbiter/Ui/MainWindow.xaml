@@ -26,7 +26,7 @@
                 <Grid DockPanel.Dock="Left" Margin="16,0,0,0" Width="300">
                     <TextBox x:Name="QuickBox" Height="30" KeyDown="QuickBox_KeyDown" TextChanged="QuickBox_TextChanged"
                              ToolTip="Connexion rapide : utilisateur@hôte[:port]  (Entrée = SSH)"/>
-                    <TextBlock x:Name="QuickHint" Text="Connexion rapide : utilisateur@hôte:port" IsHitTestVisible="False"
+                    <TextBlock x:Name="QuickHint" Text="Connexion rapide : user@hôte, telnet://hôte, COM3" IsHitTestVisible="False"
                                Foreground="{DynamicResource Placeholder}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                 </Grid>
                 <Button DockPanel.Dock="Left" Style="{StaticResource SecondaryButton}" Content="SSH" Margin="6,0,0,0" Click="QuickSsh_Click"/>

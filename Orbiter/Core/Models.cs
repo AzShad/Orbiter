@@ -2,7 +2,10 @@ using System.Text.Json.Serialization;
 
 namespace Orbiter.Core;
 
-public enum SessionKind { Ssh, Sftp }
+public enum SessionKind { Ssh, Sftp, Telnet, Serial }
+public enum SerialParity { None, Odd, Even, Mark, Space }
+public enum SerialStopBits { One, OnePointFive, Two }
+public enum SerialFlow { None, RtsCts, XonXoff }
 public enum AuthKind { Password, PrivateKey }
 public enum TunnelKind { Local, Remote, Dynamic }
 
@@ -77,6 +80,16 @@ public class SessionProfile
     public string? InitialRemoteDir { get; set; }
     public List<TunnelDef> Tunnels { get; set; } = new();
 
+    // ---- port série ----
+    public string? ComPort { get; set; }
+    public int BaudRate { get; set; } = 115200;
+    public int DataBits { get; set; } = 8;
+    public SerialParity Parity { get; set; } = SerialParity.None;
+    public SerialStopBits StopBits { get; set; } = SerialStopBits.One;
+    public SerialFlow FlowControl { get; set; } = SerialFlow.None;
+    /// <summary>Afficher localement ce qui est tapé (appareils qui ne renvoient pas les caractères).</summary>
+    public bool LocalEcho { get; set; }
+
     [JsonIgnore] public bool IsTransient { get; set; }
     /// <summary>Mot de passe en mémoire seulement (saisi à la connexion).</summary>
     [JsonIgnore] public string? RuntimePassword { get; set; }
@@ -84,10 +97,33 @@ public class SessionProfile
     /// <summary>Après un échec d'authentification : redemander au lieu d'utiliser le secret mémorisé.</summary>
     [JsonIgnore] public bool IgnoreStoredSecrets { get; set; }
 
-    [JsonIgnore] public string Endpoint => $"{Username}@{Host}" + (Port != 22 ? $":{Port}" : "");
-    [JsonIgnore] public string KindGlyph => Kind == SessionKind.Ssh ? "" : "";
+    [JsonIgnore] public string Endpoint => Kind switch
+    {
+        SessionKind.Serial => $"{ComPort} · {BaudRate} bauds",
+        SessionKind.Telnet => (string.IsNullOrWhiteSpace(Username) ? "" : Username + "@") + Host + (Port != 23 ? $":{Port}" : ""),
+        _ => $"{Username}@{Host}" + (Port != 22 ? $":{Port}" : ""),
+    };
+    [JsonIgnore] public string KindGlyph => GlyphFor(Kind);
     [JsonIgnore] public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
-    [JsonIgnore] public string KindLabel => Kind == SessionKind.Ssh ? "SSH" : "SFTP";
+    [JsonIgnore] public string KindLabel => Kind switch
+    {
+        SessionKind.Ssh => "SSH",
+        SessionKind.Sftp => "SFTP",
+        SessionKind.Telnet => "Telnet",
+        _ => "Série",
+    };
+    /// <summary>Session qui s'ouvre dans un terminal (SSH, Telnet, série).</summary>
+    [JsonIgnore] public bool IsTerminal => Kind != SessionKind.Sftp;
+    /// <summary>Session qui utilise SSH (et peut donc avoir un explorateur SFTP, des tunnels, des clés).</summary>
+    [JsonIgnore] public bool IsSsh => Kind is SessionKind.Ssh or SessionKind.Sftp;
+
+    public static string GlyphFor(SessionKind kind) => kind switch
+    {
+        SessionKind.Ssh => "",
+        SessionKind.Sftp => "",
+        SessionKind.Telnet => "",
+        _ => "",
+    };
 
     public override string ToString() => $"{Name} ({KindLabel} {Endpoint})";
 

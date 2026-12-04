@@ -2,6 +2,13 @@
 
 Toutes les versions d'Orbiter. Format : [SemVer](https://semver.org/lang/fr/) — `MAJEUR.MINEUR.CORRECTIF`.
 
+## [1.11.0] - 2026-12-04
+- Sessions Telnet : pour les switchs, routeurs et anciens équipements sans SSH (négociation de la taille du terminal et du type xterm, envoi de Break). Un avertissement rappelle que Telnet n'est pas chiffré.
+- Sessions port série (COM) : console d'un équipement branché en USB-série ou RS-232, avec vitesse, bits de données, parité, bits d'arrêt, contrôle de flux, écho local et envoi de Break.
+- Éditeur de session : nouveaux types « Telnet » et « Port série » ; seuls les réglages utiles au type choisi sont affichés.
+- Connexion rapide : accepte aussi telnet://hôte[:port] et COM3[:9600].
+- Un onglet partagé peut mélanger SSH, Telnet et port série ; le panneau SFTP ne propose que les serveurs SSH.
+
 ## [1.10.0] - 2026-12-04
 - Un onglet peut maintenant être partagé entre deux serveurs différents : clic droit sur l'onglet (ou bouton de partage) › « Partager avec une autre session », puis choisir une session enregistrée (rangée par dossier) ou une connexion rapide
 - Quand l'onglet affiche deux serveurs, une barre « Fichiers de » en haut du panneau SFTP permet de choisir le serveur dont on voit les fichiers ; chaque serveur garde son propre explorateur
