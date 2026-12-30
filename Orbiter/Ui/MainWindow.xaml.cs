@@ -114,7 +114,7 @@ public partial class MainWindow : Window
 
     private void SessionList_DoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if ((e.OriginalSource as FrameworkElement)?.DataContext is SessionProfile p) OpenSession(p, p.Kind);
+        if (ItemAt(e.OriginalSource as DependencyObject) is SessionProfile p) OpenSession(p, p.Kind);
     }
 
     private void SessionList_KeyDown(object sender, KeyEventArgs e)

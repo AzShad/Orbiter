@@ -2,6 +2,10 @@
 
 Toutes les versions d'Orbiter. Format : [SemVer](https://semver.org/lang/fr/) — `MAJEUR.MINEUR.CORRECTIF`.
 
+## [1.11.2] - 2026-12-30
+- Correction : un clic (gauche ou droit) sur la deuxième ligne d'une session enregistrée pouvait afficher « 'System.Windows.Documents.Run' n'est pas un objet Visual ou Visual3D »
+- Correction : un double-clic au même endroit n'ouvrait pas la session
+
 ## [1.11.1] - 2026-12-04
 - Nouvelle icône : un anneau d'orbite autour de l'invite du terminal (programme, fenêtre, installeur et barre des tâches).
 - Le logo de la barre du haut et de l'écran d'accueil reprend ce motif, en clair comme en sombre.

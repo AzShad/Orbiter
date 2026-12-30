@@ -164,7 +164,9 @@ public partial class MainWindow
 
     private static object? ItemAt(DependencyObject? source)
     {
-        while (source != null && source is not ListBoxItem) source = VisualTreeHelper.GetParent(source);
+        // un clic sur du texte peut viser un Run, qui n'est pas un Visual : on remonte alors par l'arbre logique
+        while (source != null && source is not ListBoxItem)
+            source = source is Visual ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source);
         return (source as ListBoxItem)?.DataContext;
     }
 
